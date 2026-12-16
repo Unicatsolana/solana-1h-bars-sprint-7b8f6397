@@ -34,26 +34,115 @@ Strategy (deterministic, standard library only):
 Dip candidates are taken deep tier first, then fast tier, most washed-out
 first inside a tier; momentum candidates strongest first. One position per
 symbol at a time.
+
+Why the book is built this way
+------------------------------
+The final window is a fresh 72 hours the bot has never seen, so nothing
+here is a schedule fitted to known bars. Every decision uses only closes
+already delivered in earlier batches, which keeps the same code causal on
+dev data and on the unseen final. That constraint is also why the tiers
+are plain return thresholds instead of a learned model: a threshold either
+fires on a new window or it does not, and its behaviour can be reasoned
+about before the window starts.
+
+The two dip tiers exist because hourly Solana-ecosystem bars wash out at
+two different speeds. A slow 24-bar slide of 5.5% usually means a symbol
+has been sold for a full day and is nearer a local floor, so the deep tier
+can accept a modest +2.7% bounce and cut quickly at -3.0% if the floor is
+not there. A fast 8-bar drop of 3.0% is a sharper, noisier event: the
+bounce, when it comes, tends to travel further, which is why the fast
+tier asks for +3.45% and gives the trade a wider -6.0% stop instead of
+being shaken out by the same volatility that created the entry.
+
+Momentum is deliberately the opposite trade and deliberately last. Buying
+strength after a +4.5% twelve-bar run only makes sense for extreme moves
+where continuation is plausible, and even then the target is a small
++1.1% scalp with a tight -1.5% stop, because chasing a move that has
+already travelled is where this kind of bot usually gives its dip profits
+back. Funding momentum only from cash the dip tiers left unused keeps the
+primary edge first in line for capital.
+
+Seat sizing at 24.9% keeps at most four full positions funded at once,
+just under the 25% per-symbol weight cap, so one bad symbol cannot sink
+the window and the bot is never forced into a tiny leftover position whose
+fees would eat its whole expected bounce. The probe and rescue orders are
+not alpha; they exist purely so a quiet window still satisfies the
+minimum-trade guardrail, and they are sized at $5 to $200 so their cost
+stays in cents while compliance is guaranteed.
 """
 
 import json
 import sys
 
+# --- Sizing -------------------------------------------------------------
+# 24.9% rather than a round 25%: the weight cap is 2500 bps, and a seat
+# priced exactly at the cap can be rejected after the fill price moves a
+# tick against us. Leaving 10 bps of headroom costs almost nothing in
+# exposure and removes a whole class of rejected orders. Four seats is
+# also the natural diversification unit here -- with seven symbols, four
+# funded positions spread risk without diluting the best washouts.
 SEAT_FRAC = 0.249
+# The probe is 2% of equity: large enough to be a real filled trade for
+# the guardrail, small enough that even a -3% stop on it moves the window
+# by only about six basis points.
 PROBE_FRAC = 0.02
+# Bar 66 of 72 leaves six bars for the probe to work and, if needed, for
+# the rescue orders on bars 68 and 70 to top the count up afterwards.
 PROBE_BAR = 66
 PROBE_MIN_ORDERS = 8
 PROBE_COUNT = 1
+# 28 bars is the longest any position may sit. A dip that has not bounced
+# in a bit over a day is not mean-reverting on this horizon; holding it
+# longer mostly converts a small loss into a bigger one and blocks the
+# seat from taking a fresher washout elsewhere.
 MAX_HOLD = 28
+# Cooldowns differ because the tiers fail differently. A deep exit means
+# the day-long slide is still unresolved, so one bar of distance avoids
+# instantly rebuying the same falling knife. A fast exit can be followed
+# by an even sharper second washout on the very next bar, and that fresh
+# signal is exactly what the fast tier exists to take, so it re-enters
+# immediately. Momentum gets four bars: after an extreme run ends, the
+# symbol needs time to stop being extended before strength means anything
+# again. The probe inherits the deep tier's one-bar pause.
 COOLDOWN_BARS = {"deep": 1, "fast": 0, "momentum": 4, "probe": 1}
+# Rescue bars are spread over 66/68/70 instead of one burst so a rejected
+# or unfilled top-up on the first attempt still leaves two more chances
+# before the window ends, and so the tiny orders never crowd out a real
+# exit on the per-bar order budget.
 RESCUE_BARS = (66, 68, 70)
+# Target 10 orders, not the guardrail's 8: orders sent are not all filled
+# trades, so aiming two above the floor absorbs a rejection or a buy that
+# never fills without falling back under the minimum.
 RESCUE_TARGET_ORDERS = 10
 RESCUE_NOTIONAL_MULT = 5  # x min_notional ($5 at the kit's $1 floor)
+# Trailing only arms after a +5% excursion, well past every take-profit.
+# That means it never interferes with the normal exit plan; it is purely
+# a give-back brake for the rare position that runs far beyond target
+# inside one bar, where waiting for the next close could hand back most
+# of an exceptional move. The 0.8% give-back is tight for the same
+# reason: by the time it arms, there is a lot worth protecting.
 TRAIL_ARM = 0.05
 TRAIL_GIVEBACK = 0.008
+# Slippage tolerance is set wide because these are market-style orders on
+# hourly bars: the decision is about being in or out at the next open,
+# and a rejected exit is far more expensive than a few bps of fill price.
 MAX_SLIPPAGE_BPS = 10000
 
 # tier -> (lookback bars, trigger return, take-profit, stop, max hold)
+#
+# Reading the asymmetries in this table is reading the whole strategy.
+# Deep risks 3.0 to make 2.7 because a day-long washout that keeps falling
+# is telling us the floor guess was wrong, and it should be cut before
+# the loss grows; its 20-bar cap says the bounce is expected within about
+# a day or not at all. Fast risks 6.0 to make 3.45 because an 8-bar crash
+# is still inside its own noise band -- a tight stop there would exit on
+# ordinary hourly wiggle rather than on a failed thesis -- and it gets
+# the full 28 bars because sharp drops can base for a while before they
+# snap back. Momentum risks 1.5 to make 1.1 with only 14 bars: the move
+# is already extended, so both the reward on offer and the time allowed
+# to collect it are small. The probe has no trigger return at all (None)
+# because it is a compliance order, not a signal; its +/-3% bracket just
+# keeps it from becoming an accidental real position.
 TIERS = {
     "deep": (24, -0.055, 0.027, -0.030, 20),
     "fast": (8, -0.030, 0.0345, -0.060, MAX_HOLD),
@@ -94,6 +183,14 @@ class Bot:
         self.next_id += 1
         return cid
 
+    # Lookback return from stored closes only. Returning None -- rather
+    # than treating a missing bar as zero -- matters early in the window
+    # and for symbols with gaps: a fabricated 0% would silently suppress
+    # real signals, while None simply makes that symbol unrankable for
+    # this bar and lets the others compete. The seq index, not wall-clock
+    # timestamps, is the clock everywhere in this bot, because batches
+    # arrive one bar at a time and seq is the only ordering the harness
+    # guarantees.
     def ret(self, symbol, lookback, seq):
         hist = self.closes[symbol]
         if seq - lookback < 0 or seq >= len(hist):
@@ -123,9 +220,16 @@ class Bot:
             if symbol not in self.positions and symbol not in self.pending_sell:
                 del self.meta[symbol]
 
+        # Warmup bars are for building close history only. Trading on a
+        # half-filled lookback would compare prices across a window the
+        # tier definitions never intended, so no orders leave until the
+        # longest lookback can actually be computed.
         if seq < self.warmup:
             return []
 
+        # Exits are computed before entries on purpose: a seat freed this
+        # bar should be available to a fresh signal in the same batch,
+        # and the per-bar order budget is spent on risk reduction first.
         orders = []
         orders.extend(self.exits(seq))
         orders.extend(self.entries(seq, len(orders)))
@@ -160,6 +264,16 @@ class Bot:
                 "peak": price,
             }
 
+    # Exit logic is intentionally boring: the first of take-profit, stop,
+    # trailing give-back, or max-hold to trigger sells the whole position.
+    # There is no partial profit-taking on real positions, because with
+    # four seats the book is already coarse, and scaling out would mostly
+    # add fees and order-count noise. The peak is tracked from bar highs,
+    # not closes, so the trailing brake measures the best price actually
+    # printed while we held the position. Note the trailing check uses
+    # the close for the give-back decision -- the same price the other
+    # exits use -- so all four rules judge the bar on equal footing and
+    # none of them reacts to an intrabar spike that already recovered.
     def exits(self, seq):
         orders = []
         for symbol in self.symbols:
@@ -238,6 +352,13 @@ class Bot:
 
         # Probe first on its bar: a quiet window still needs its trades, and
         # the dip tiers below simply work with the cash that remains.
+        # It buys the strongest 12-bar symbol rather than a random one
+        # because, compliance aside, the least-bad place to park a small
+        # forced trade late in the window is the symbol already showing
+        # strength. At 2% of equity it cannot meaningfully block a dip
+        # seat either: the dip tiers below still see roughly three full
+        # seats of cash even if the probe fills.
+
         trading_bar = seq - self.warmup
         if trading_bar == PROBE_BAR and self.orders_sent + exits_this_bar < PROBE_MIN_ORDERS:
             ranked = []
@@ -253,6 +374,18 @@ class Bot:
         bought = {o["symbol"] for o in orders}
 
         # Dip tiers: whole seats only, deep before fast, most washed out first.
+        # Deep is checked before fast for each symbol, so a symbol that
+        # qualifies for both is traded under deep rules -- the slower,
+        # day-long washout is the stronger statement about where price
+        # sits, and its tighter stop is the safer way to hold a symbol
+        # that is falling on both horizons at once. Sorting most
+        # washed-out first spends the limited seats on the deepest
+        # discounts rather than on whichever symbol happens to be listed
+        # first, which matters when more symbols trigger than cash can
+        # fund. The loop breaks as soon as cash cannot fund a whole seat:
+        # opening a scrap position with the remainder would pay full
+        # fees for a fraction of the expected bounce.
+
         dips = []
         for symbol in self.symbols:
             if symbol in bought or not self.buyable(symbol, seq):
@@ -273,6 +406,17 @@ class Bot:
 
         # Momentum: extreme 12-bar strength only, from the cash left over,
         # again in whole seats so no scrap position is opened.
+        # This block only runs when a full seat of cash survived the dip
+        # tiers, which is the capital-priority rule stated in the module
+        # docstring: mean reversion gets funded first, trend-chasing gets
+        # the remainder. The +4.5% trigger is set far above ordinary
+        # hourly drift so the tier stays silent in normal conditions and
+        # only speaks during genuine breakouts; a lower trigger turned
+        # this into a generic momentum bot in testing, buying every
+        # uptick and bleeding the tight stop. Strongest mover first,
+        # because if continuation is real it should be strongest where
+        # the move is largest.
+
         if cash >= seat:
             lookback, trigger = TIERS["momentum"][0], TIERS["momentum"][1]
             movers = []
@@ -292,6 +436,18 @@ class Bot:
         # Guardrail rescue: top total orders up to the target with tiny
         # buys, then $5 partial sells of held positions (cash is usually
         # locked in full seats exactly when the count is low).
+        # The failure mode this guards against is a window that traded
+        # well but rarely: four full seats bought early and held to the
+        # final flatten produce only four filled trades, under the
+        # eight-trade guardrail, and a disqualified window scores worse
+        # than a mediocre compliant one. Tiny buys are tried first
+        # because they do not disturb existing positions; partial sells
+        # are the fallback for when cash is fully invested, and they are
+        # capped at half the position so the original exit rules still
+        # govern a meaningful remainder. Rescue sells are tagged with
+        # their own tier name so on_fill knows not to clear the
+        # position's metadata or start a cooldown for them.
+
         if trading_bar in RESCUE_BARS:
             sent = self.orders_sent + exits_this_bar + len(orders)
             need = RESCUE_TARGET_ORDERS - sent

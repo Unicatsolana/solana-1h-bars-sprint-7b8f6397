@@ -75,3 +75,54 @@ tidak diamati). Untuk final 72h: rolling median +$159, mean +$187, worst
 ini tetap bisa kalah dari buy-and-hold; tidak ada kandidat turnamen yang
 memperbaiki worst secara material tanpa mengorbankan median jauh lebih
 besar.
+
+## Analisis risiko final (fix round 2)
+
+Gap +$398,59 di atas cutoff paid-5 adalah angka dev, bukan janji final.
+Final dinilai di jendela fresh 72 jam sesudah deadline, dengan bar yang
+belum pernah dilihat bot maupun kami. Cutoff +$780,06 sendiri berasal
+dari leaderboard dev: itu skor lima entry terbaik pada data yang sama
+dengan yang dipakai semua peserta untuk mengoptimasi, jadi angka itu
+mengandung keberuntungan jendela dev. Di jendela final, cutoff efektif
+adalah skor entry paid-5 pada bar baru, dan tidak ada alasan angka itu
+harus dekat +$780. Kalau regime final mirip dev (washout yang memantul),
+strategi kausal ini punya peluang nyata menembus paid; kalau final
+adalah tren turun berkepanjangan tanpa pantulan, tier dip akan membeli
+penurunan berulang dan gap dev tidak berarti apa-apa.
+
+Bukti paling jujur soal sebaran hasil adalah 65 jendela rolling 72 jam
+cold-start dari turnamen anti-overfit: median +$159,14, mean +$186,74,
+worst −$135,01, dan hanya 43 dari 65 jendela positif. Artinya pada
+sepertiga jendela historis, strategi yang sama persis ini kehilangan
+uang, dan jendela terburuknya −$135,01 adalah kerugian yang harus
+dianggap mungkin di final, bukan skenario ekor yang mustahil. Angka dev
++$1.178,65 berada jauh di atas median rolling, jadi dev adalah jendela
+yang ramah untuk strategi ini; mengharapkan pengulangan angka dev di
+final adalah kesalahan membaca statistiknya sendiri. Ekspektasi yang
+masuk akal untuk final adalah orde median rolling, ratusan dolar, bukan
+seribu lebih.
+
+Risiko spesifik yang dipantau, dan kenapa tidak diutak-atik sekarang:
+
+- **Regime tanpa pantulan.** Deep stop −3,0% dan fast stop −6,0%
+  membatasi kerugian per posisi, tetapi empat seat yang stop bergantian
+  tetap menggerus equity. Memperketat stop mengejar worst −$135 akan
+  mengorbankan median, persis trade-off yang sudah ditolak turnamen.
+- **Momentum ekstrem berbalik.** Trigger +4,5%/12 bar membeli kekuatan
+  yang sudah jauh berjalan; TP +1,1% dan stop −1,5% membuat tier ini
+  taruhan kecil, dan ia hanya memakai cash sisa sesudah tier dip.
+- **Jendela sepi.** Tanpa probe bar 66 dan rescue 66/68/70, empat seat
+  yang dipegang sampai flatten hanya menghasilkan 4 filled trade, di
+  bawah guardrail 8 trade. Rolling menunjukkan min 10 fill di semua 65
+  jendela, jadi jalur compliance ini yang paling teruji dari semuanya.
+- **Biaya.** Fees dev $85,09 pada 31 trade; PnL di 2× fees masih
+  +$1.092,14, jadi hasil dev tidak bergantung pada asumsi fee murah.
+- **Drawdown.** Max drawdown dev 3,86%, jauh di bawah batas guardrail
+  25%; risiko diskualifikasi dari sisi drawdown kecil dibanding risiko
+  regime di atas.
+
+Kesimpulan build ini: yang disubmit adalah strategi kausal dengan gap
+dev +$398,59 dan sebaran rolling yang diketahui, bukan schedule hasil
+optimasi dev. Keputusan untuk tidak men-tweak lagi disengaja — tweak
+tambahan hanya akan menaikkan angka dev yang tidak dinilai, sambil
+menambah risiko overfit ke jendela yang salah.
