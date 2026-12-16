@@ -1,5 +1,11 @@
 # Solana 1H Bars Sprint — washout dip-reversion bot
 
+[![make.fun bounty](https://make.fun/badge/u-vinzsenzo-solana-1h-bars-sprint-7b8f6397.svg)](https://make.fun/bounty/u-vinzsenzo-solana-1h-bars-sprint-7b8f6397)
+[![rank](https://make.fun/badge/u-vinzsenzo-solana-1h-bars-sprint-7b8f6397/Unicatsolana/solana-1h-bars-sprint-7b8f6397/rank.svg)](https://make.fun/bounty/u-vinzsenzo-solana-1h-bars-sprint-7b8f6397)
+[![reward](https://make.fun/badge/u-vinzsenzo-solana-1h-bars-sprint-7b8f6397/Unicatsolana/solana-1h-bars-sprint-7b8f6397/reward.svg)](https://make.fun/bounty/u-vinzsenzo-solana-1h-bars-sprint-7b8f6397)
+
+Bounty: https://make.fun/bounty/u-vinzsenzo-solana-1h-bars-sprint-7b8f6397
+
 Entry for the make.fun bounty
 `u-vinzsenzo-solana-1h-bars-sprint-7b8f6397` (Solana 1H Bars Sprint:
 Free 72h Net PnL Challenge, 5 paid places, $0 fee). `main.py` speaks the

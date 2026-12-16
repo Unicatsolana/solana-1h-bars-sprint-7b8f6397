@@ -51,6 +51,23 @@ python3.13 standalone di depan), 2026-12-16:
   `402dcfb5e8d4e7e9f9e9f7f1871b2ce7225c7e906ce2f8ae1c3c359a81bd8167`
   (tanpa bundle transcript; result_sha berubah saat bundle ditempel)
 
+Fix round 2026-12-16 (check gagal thinking_reproduces/thinking_revised/
+repo_readme): `main.py` ditulis ulang utuh lewat write tool dengan isi
+strategi dan parameter persis sama, `README.md` ditulis ulang dengan tiga
+badge make.fun wajib (bounty, rank, reward untuk
+Unicatsolana/solana-1h-bars-sprint-7b8f6397) dan link bounty di atas.
+Grade-local resmi kit diulang sesudahnya (`--driver process --worktree`,
+PATH python3.13 standalone): net PnL dev tetap **+$1.178,648244**
+(return 0,117864824), 31 trades, 4 simbol, win rate 100%, max drawdown
+3,8566%, fees $85,088501, net di 2× fees +$1.092,139775, 0 rejected,
+guardrails terpenuhi, L1 regrade reproduced byte for byte,
+`action_log_sha256`
+`d630354cfc00fb08dff525bb51e169f0ae8b2fbe77cdf060316b91b0ee976a76`
+(sama persis dengan grade sebelum fix — perilaku bot tidak berubah),
+`result_sha256`
+`11adbadffd84f691b613adf86fb1b9b132b4244a4b5ba096a77de902134ccead`.
+Gap lawan cutoff paid-5 +$780,06 tetap **+$398,59**.
+
 Prediksi rank dev: **≈3** (+$1.178,65 di antara rank 2 +$1.383 dan cutoff
 rank 5 +$780,06 pada snapshot leaderboard di atas; rank 3–4 persisnya
 tidak diamati). Untuk final 72h: rolling median +$159, mean +$187, worst
